@@ -27,6 +27,9 @@ DEFAULT = dict(
     # identity of its agent (concealed dependence); p_misid = probability that it is filed under a neighbouring
     # claim (claim-identity error). Both 0 by default, which leaves all reported results unchanged.
     p_alias=0.0, p_misid=0.0,
+    # laboratories (pre-registration v3): n_labs > 0 groups agents into labs of lab_size; n_flawed_labs whole labs use
+    # the flawed method; rho_lab = probability of replicating a lab-mate's best claim; lens_unit = 'agent' or 'lab'.
+    n_labs=0, lab_size=4, n_flawed_labs=3, rho_lab=0.3, lens_unit="agent",
 )
 
 
@@ -189,6 +192,13 @@ def run(cond, scenario, seed, **over):
     n, T = p["n_agents"], p["t_kdp"]
     flaw = (rng.uniform(size=n) < p["p_flaw"]).astype(float)
     mixc = mix_vector(rng, n, p["mix"])
+    lab = np.arange(n)
+    if p["n_labs"] > 0:
+        assert p["n_labs"] * p["lab_size"] == n
+        lab = np.repeat(np.arange(p["n_labs"]), p["lab_size"])
+        bad = rng.choice(p["n_labs"], size=p["n_flawed_labs"], replace=False)
+        flaw = np.isin(lab, bad).astype(float)
+    Mlab = (lab[:, None] == np.arange(lab.max() + 1)[None]).astype(float)   # agent x lab membership
     absorb = cond in ("FIX", "ADA")
     m = 0 if cond == "NA0" else p["m"]
     doc = cond in ("DOC", "DOCM", "DOCR")
@@ -244,7 +254,10 @@ def run(cond, scenario, seed, **over):
                 ok2 = pub_C >= 2
                 canon = int(np.argmax(np.where(ok2, S, -np.inf))) if ok2.any() else pub_best_c
         else:
-            S, admitted, n_eff, n_k, kmean = replication_lens(kS, kC, lw, leg, p["n0"], m)
+            if p["lens_unit"] == "lab":
+                S, admitted, n_eff, n_k, kmean = replication_lens(kS @ Mlab, kC @ Mlab, lw, leg, p["n0"], m)
+            else:
+                S, admitted, n_eff, n_k, kmean = replication_lens(kS, kC, lw, leg, p["n0"], m)
             canon = int(np.argmax(np.where(admitted, S, -np.inf))) if admitted.any() else -1
         Tmax = world.T_cell.max()
         hist["regret"].append(Tmax - (world.T_cell[canon] if canon >= 0 else 0.1))
@@ -290,6 +303,7 @@ def run(cond, scenario, seed, **over):
 
         # ---- act: explore (PSO move) or replicate (attestation)
         rep = rng.uniform(size=n) < rho
+        x_old, v_old = x.copy(), v.copy()
         x_new, v_new = pso_step(rng, x, v, pbx, gx, hx, a0h, mixc)
         x = np.where(rep[:, None], x, x_new); v = np.where(rep[:, None], v, v_new)
         obs_x = x.copy()
@@ -302,6 +316,15 @@ def run(cond, scenario, seed, **over):
                 pool = [c for c in top if kC[c, i] == 0]
                 c = rng.choice(pool) if pool else (canon if canon >= 0 else cell_of(x[i])[0])
                 obs_x[i] = CENT[c] + rng.uniform(-0.5, 0.5, 2) / G
+        if p["n_labs"] > 0 and p["rho_lab"] > 0:      # internal confirmation within laboratories
+            lrep = (~rep) & (rng.uniform(size=n) < p["rho_lab"])
+            for i in np.where(lrep)[0]:
+                mates = (lab == lab[i]) & (np.arange(n) != i)
+                seen = (kC[:, :n][:, mates].sum(1) > 0) & (kC[:, i] == 0)
+                if seen.any():
+                    c = int(np.argmax(np.where(seen, S, -np.inf)))
+                    x[i], v[i] = x_old[i], v_old[i]; obs_x[i] = CENT[c] + rng.uniform(-0.5, 0.5, 2) / G
+                    rep[i] = True
         if np.isfinite(p["tau_mem"]) and not doc:
             dmem = 2.0 ** (-1.0 / p["tau_mem"])
             kS *= dmem; kC *= dmem
@@ -340,7 +363,7 @@ def run(cond, scenario, seed, **over):
     out.update(final_regret=out["regret"][-1], false_canon=float(out["regret"][-1] > 0.3),
                early_regret=np.nanmean(out["regret"][:30]),
                post_shift_regret=np.nanmean(out["regret"][p["t_shift"]:]))
-    out["_state"] = dict(kS=kS, kC=kC, leg=leg, lw=lw, world=world, attention=attention, p=p, m=m, kSS=kSS, kMax=kMax, nrep=nrep, first=first, rec=rec)
+    out["_state"] = dict(kS=kS, kC=kC, leg=leg, lw=lw, world=world, attention=attention, p=p, m=m, kSS=kSS, kMax=kMax, nrep=nrep, first=first, rec=rec, lab=lab, Mlab=Mlab)
     return out
 
 
