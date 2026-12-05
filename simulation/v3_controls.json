@@ -1,0 +1,31 @@
+{
+ "C1_log_agent": {
+  "err_agent_lens": 0.03925008539896617,
+  "err_lab_lens": 0.040574104376031914,
+  "diff": 0.0013240189770657548,
+  "ci": [
+   0.0004659221125298702,
+   0.002175929636081245
+  ],
+  "p_two_sided": 0.006639536470174789,
+  "lab_better": 8,
+  "n_common_median": 87.5
+ },
+ "C1_log_lab": {
+  "err_agent_lens": 0.03927636712002759,
+  "err_lab_lens": 0.04012552256246531,
+  "diff": 0.0008491554424377241,
+  "ci": [
+   2.7723356731532726e-05,
+   0.0016430901819145984
+  ],
+  "p_two_sided": 0.0635564886033535,
+  "lab_better": 10,
+  "n_common_median": 92.0
+ },
+ "C2": {
+  "rho_div_nagents_median": 0.7433937861530026,
+  "nagents_overstated_median": 0.0,
+  "nagents_other_median": 26.0
+ }
+}

@@ -23,6 +23,13 @@ DEFAULT = dict(
     phi3=0.5, topology="global", mix="balanced",
     init="auto", tau_mem=float("inf"),
     trigger=False, trig_frac=0.3, trig_thr=0.2, trig_cool=15,
+    # stress tests (revision): p_alias = probability that an observation is recorded under an unlinked alias
+    # identity of its agent (concealed dependence); p_misid = probability that it is filed under a neighbouring
+    # claim (claim-identity error). Both 0 by default, which leaves all reported results unchanged.
+    p_alias=0.0, p_misid=0.0,
+    # laboratories (pre-registration v3): n_labs > 0 groups agents into labs of lab_size; n_flawed_labs whole labs use
+    # the flawed method; rho_lab = probability of replicating a lab-mate's best claim; lens_unit = 'agent' or 'lab'.
+    n_labs=0, lab_size=4, n_flawed_labs=3, rho_lab=0.3, lens_unit="agent",
 )
 
 
@@ -185,6 +192,13 @@ def run(cond, scenario, seed, **over):
     n, T = p["n_agents"], p["t_kdp"]
     flaw = (rng.uniform(size=n) < p["p_flaw"]).astype(float)
     mixc = mix_vector(rng, n, p["mix"])
+    lab = np.arange(n)
+    if p["n_labs"] > 0:
+        assert p["n_labs"] * p["lab_size"] == n
+        lab = np.repeat(np.arange(p["n_labs"]), p["lab_size"])
+        bad = rng.choice(p["n_labs"], size=p["n_flawed_labs"], replace=False)
+        flaw = np.isin(lab, bad).astype(float)
+    Mlab = (lab[:, None] == np.arange(lab.max() + 1)[None]).astype(float)   # agent x lab membership
     absorb = cond in ("FIX", "ADA")
     m = 0 if cond == "NA0" else p["m"]
     doc = cond in ("DOC", "DOCM", "DOCR")
@@ -200,7 +214,8 @@ def run(cond, scenario, seed, **over):
         x = rng.uniform(size=(n, 2))
     v = rng.uniform(-0.05, 0.05, size=(n, 2))
 
-    kS = np.zeros((NC, n)); kC = np.zeros((NC, n)); kSS = np.zeros(NC); kMax = np.full(NC, -np.inf); nrep = np.zeros(n)
+    ncol = 2 * n if p["p_alias"] > 0 else n          # alias columns hold observations filed under unlinked identities
+    kS = np.zeros((NC, ncol)); kC = np.zeros((NC, ncol)); kSS = np.zeros(NC); kMax = np.full(NC, -np.inf); nrep = np.zeros(n)
     first = np.full(NC, -1)
     attention = np.zeros(n)
     pub_best_y, pub_best_c = (leg["max"].max(), int(np.argmax(leg["max"]))) if len(rec) else (-np.inf, -1)
@@ -239,7 +254,10 @@ def run(cond, scenario, seed, **over):
                 ok2 = pub_C >= 2
                 canon = int(np.argmax(np.where(ok2, S, -np.inf))) if ok2.any() else pub_best_c
         else:
-            S, admitted, n_eff, n_k, kmean = replication_lens(kS, kC, lw, leg, p["n0"], m)
+            if p["lens_unit"] == "lab":
+                S, admitted, n_eff, n_k, kmean = replication_lens(kS @ Mlab, kC @ Mlab, lw, leg, p["n0"], m)
+            else:
+                S, admitted, n_eff, n_k, kmean = replication_lens(kS, kC, lw, leg, p["n0"], m)
             canon = int(np.argmax(np.where(admitted, S, -np.inf))) if admitted.any() else -1
         Tmax = world.T_cell.max()
         hist["regret"].append(Tmax - (world.T_cell[canon] if canon >= 0 else 0.1))
@@ -250,7 +268,7 @@ def run(cond, scenario, seed, **over):
         hist["a0"].append(np.nanmean(np.where(theta_ok, a0c, np.nan)) if absorb else np.nan)
 
         # ---- attractors
-        visited = kC > 0
+        visited = (kC[:, :n] + kC[:, n:]) > 0 if ncol > n else kC > 0
         Sv = np.where(visited, S[:, None], -np.inf)
         pc = np.argmax(Sv, 0)
         pbx = np.where((visited.any(0))[:, None], CENT[pc], x)
@@ -285,6 +303,7 @@ def run(cond, scenario, seed, **over):
 
         # ---- act: explore (PSO move) or replicate (attestation)
         rep = rng.uniform(size=n) < rho
+        x_old, v_old = x.copy(), v.copy()
         x_new, v_new = pso_step(rng, x, v, pbx, gx, hx, a0h, mixc)
         x = np.where(rep[:, None], x, x_new); v = np.where(rep[:, None], v, v_new)
         obs_x = x.copy()
@@ -297,11 +316,29 @@ def run(cond, scenario, seed, **over):
                 pool = [c for c in top if kC[c, i] == 0]
                 c = rng.choice(pool) if pool else (canon if canon >= 0 else cell_of(x[i])[0])
                 obs_x[i] = CENT[c] + rng.uniform(-0.5, 0.5, 2) / G
+        if p["n_labs"] > 0 and p["rho_lab"] > 0:      # internal confirmation within laboratories
+            lrep = (~rep) & (rng.uniform(size=n) < p["rho_lab"])
+            for i in np.where(lrep)[0]:
+                mates = (lab == lab[i]) & (np.arange(n) != i)
+                seen = (kC[:, :n][:, mates].sum(1) > 0) & (kC[:, i] == 0)
+                if seen.any():
+                    c = int(np.argmax(np.where(seen, S, -np.inf)))
+                    x[i], v[i] = x_old[i], v_old[i]; obs_x[i] = CENT[c] + rng.uniform(-0.5, 0.5, 2) / G
+                    rep[i] = True
         if np.isfinite(p["tau_mem"]) and not doc:
             dmem = 2.0 ** (-1.0 / p["tau_mem"])
             kS *= dmem; kC *= dmem
         y = world.observe(obs_x, flaw, p)
         cells = cell_of(obs_x)
+        if p["p_misid"] > 0:                    # claim-identity error: filed under a neighbouring claim
+            mis = rng.uniform(size=n) < p["p_misid"]
+            for i in np.where(mis)[0]:
+                r_, c_ = divmod(int(cells[i]), G)
+                dr, dc = [(-1, 0), (1, 0), (0, -1), (0, 1)][rng.integers(4)]
+                cells[i] = min(max(r_ + dr, 0), G - 1) * G + min(max(c_ + dc, 0), G - 1)
+        col_of = np.arange(n)
+        if ncol > n:                            # concealed dependence: same agent, unlinked identity
+            col_of = np.where(rng.uniform(size=n) < p["p_alias"], np.arange(n) + n, col_of)
         if p["trigger"] and not doc and canon >= 0:
             hit = cells == canon
             if hit.any():                       # attestation residuals on the canonised claim
@@ -313,7 +350,7 @@ def run(cond, scenario, seed, **over):
                 hist["triggers"].append(t)
         for i in range(n):
             c = cells[i]
-            kS[c, i] += y[i]; kC[c, i] += 1; kSS[c] += y[i] ** 2; kMax[c] = max(kMax[c], y[i])
+            kS[c, col_of[i]] += y[i]; kC[c, col_of[i]] += 1; kSS[c] += y[i] ** 2; kMax[c] = max(kMax[c], y[i])
             if rep[i]: nrep[i] += 1
             if first[c] < 0:
                 first[c] = i
@@ -326,7 +363,7 @@ def run(cond, scenario, seed, **over):
     out.update(final_regret=out["regret"][-1], false_canon=float(out["regret"][-1] > 0.3),
                early_regret=np.nanmean(out["regret"][:30]),
                post_shift_regret=np.nanmean(out["regret"][p["t_shift"]:]))
-    out["_state"] = dict(kS=kS, kC=kC, leg=leg, lw=lw, world=world, attention=attention, p=p, m=m, kSS=kSS, kMax=kMax, nrep=nrep, first=first, rec=rec)
+    out["_state"] = dict(kS=kS, kC=kC, leg=leg, lw=lw, world=world, attention=attention, p=p, m=m, kSS=kSS, kMax=kMax, nrep=nrep, first=first, rec=rec, lab=lab, Mlab=Mlab)
     return out
 
 

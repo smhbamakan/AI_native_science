@@ -1,0 +1,83 @@
+{
+ "sensitivity": {
+  "q=n/(n+50), kappa_assert=0.25": {
+   "n": 8,
+   "bayes_lowered": 6,
+   "repw_lowered": 7
+  },
+  "q=n/(n+50), kappa_assert=0.5": {
+   "n": 8,
+   "bayes_lowered": 6,
+   "repw_lowered": 7
+  },
+  "q=n/(n+50), kappa_assert=1.0": {
+   "n": 8,
+   "bayes_lowered": 6,
+   "repw_lowered": 7
+  },
+  "q=n/(n+100), kappa_assert=0.25": {
+   "n": 8,
+   "bayes_lowered": 6,
+   "repw_lowered": 7
+  },
+  "q=n/(n+100), kappa_assert=0.5": {
+   "n": 8,
+   "bayes_lowered": 6,
+   "repw_lowered": 7
+  },
+  "q=n/(n+100), kappa_assert=1.0": {
+   "n": 8,
+   "bayes_lowered": 6,
+   "repw_lowered": 7
+  },
+  "q=n/(n+200), kappa_assert=0.25": {
+   "n": 8,
+   "bayes_lowered": 6,
+   "repw_lowered": 7
+  },
+  "q=n/(n+200), kappa_assert=0.5": {
+   "n": 8,
+   "bayes_lowered": 6,
+   "repw_lowered": 7
+  },
+  "q=n/(n+200), kappa_assert=1.0": {
+   "n": 8,
+   "bayes_lowered": 6,
+   "repw_lowered": 7
+  }
+ },
+ "t3_report_bootstrap": {
+  "development|overlap": {
+   "k": 134,
+   "n": 167,
+   "rate": 0.8023952095808383,
+   "reports": 31,
+   "lo": 0.5875638956147431,
+   "hi": 0.9558031361715957
+  },
+  "development|independent": {
+   "k": 403,
+   "n": 750,
+   "rate": 0.5373333333333333,
+   "reports": 168,
+   "lo": 0.4048252551442372,
+   "hi": 0.6589491795181384
+  },
+  "holdout|overlap": {
+   "k": 120,
+   "n": 127,
+   "rate": 0.9448818897637795,
+   "reports": 32,
+   "lo": 0.8684138230190862,
+   "hi": 0.9878048780487805
+  },
+  "holdout|independent": {
+   "k": 281,
+   "n": 605,
+   "rate": 0.4644628099173554,
+   "reports": 141,
+   "lo": 0.35,
+   "hi": 0.5479265957181356
+  }
+ }
+}
