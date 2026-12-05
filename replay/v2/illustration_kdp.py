@@ -167,6 +167,8 @@ def draw(D, R, T3, path):
     yy = np.arange(len(ov))
     for i, (_, r) in enumerate(ov.iterrows()):
         c.plot([r.S_bayes_blind, r.S_bayes], [i, i], color="#c9c8c3", lw=1.2, zorder=1)
+    c.axvline(0.5, color="#52514e", lw=0.6, ls=":", zorder=0)
+    c.text(0.507, len(ov) - 1.5, "no evidence", color="#52514e", fontsize=7, va="center")
     c.scatter(ov.S_bayes_blind, yy, s=26, color="#9a9a9a", label="overlap counted as independent", zorder=2)
     c.scatter(ov.S_bayes, yy, s=26, color="#eb6834", label="overlap counted once (KDP)", zorder=3)
     c.set_yticks(yy)
